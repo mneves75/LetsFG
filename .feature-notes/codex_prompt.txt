@@ -1,0 +1,38 @@
+IMPORTANT: Do NOT read or execute files under .claude/, agents/, skills/. Stay focused on this repo's source code.
+
+Critique my draft design for adding a --country/--region filter to letsfg, then output a final implementation plan as concrete file:line patches.
+
+CONTEXT (already mapped):
+- Authoritative source: sdk/python/letsfg/ (ships to PyPI; top-level connectors/ is a mirror)
+- sdk/python/letsfg/cli.py:336 search() — typer command with --mode/--cabin/--currency/--max-stops/--direct, calls letsfg.local.search_local(...)
+- sdk/python/letsfg/local.py:46 search_local() — builds FlightSearchRequest, calls multi_provider.search_flights(req, mode=mode)
+- sdk/python/letsfg/models/flights.py — FlightSearchRequest (pydantic), 269 lines
+- sdk/python/letsfg/connectors/engine.py:862 MultiProvider.search_flights, filter chain at 930-1021:
+    * Special connectors (ryanair_direct/wizzair_direct/kiwi_connector) gated individually
+    * get_relevant_connectors() route-filters _DIRECT_AIRLINE_connectorS
+    * _TEMPORARILY_DISABLED / _ECONOMY_ONLY_SOURCES / _FAST_MODE_SOURCES (line 392) / _BROWSER_SOURCES filters applied in sequence
+    * Backend (Cloud Run, api.letsfg.co) is a separate task added if backend_available
+- sdk/python/letsfg/connectors/airline_routes.py:402 AIRLINE_COUNTRIES dict — but "where airline FLIES", not "where SITE is based". Different semantic.
+- 240+ connectors. Brazilian source IDs: gol_direct, azul_direct, latam_direct, despegar_ota.
+- Existing test precedent: sdk/python/tests/test_regional_india_sources.py uses unittest with get_relevant_connectors() assertions.
+
+MY DRAFT:
+- NEW sdk/python/letsfg/connectors/source_regions.py — CONNECTOR_HOME_COUNTRY: dict[str, set[str]] (per-source set of country codes), REGIONS: dict[str, set[str]] (named region presets), GLOBAL_AGGREGATORS: set[str], resolve_country_filter() helper
+- Modify models/flights.py FlightSearchRequest — add country_filter: Optional[frozenset[str]]
+- Modify cli.py search() — add --country (comma list) and --region (preset name)
+- Modify local.py search_local — accept country_filter, pass via req
+- Modify connectors/engine.py — apply filter alongside fast-mode in connector selection AND on special-connector gates
+
+ANSWER THESE 9 QUESTIONS in tight numbered form. Max 600 words total. NO code samples beyond signatures — I want decisions + patch locations only.
+
+1. Critical flaw in my design? Especially: is one-country-per-source wrong for connectors like LATAM (HQ CL but operates BR/PE/CO equally)? Should CONNECTOR_HOME_COUNTRY be a set, like AIRLINE_COUNTRIES?
+2. --country multiple values format? Comma list, repeated flag, or both?
+3. --region predefined-only or also allow ad-hoc? Cleanest typer UX.
+4. Filter semantic: "sites BASED in country X" OR "sites SERVING country X" (kayak.com.br vs kayak.com)? Pick one + 1-line justification.
+5. Backend (api.letsfg.co Cloud Run paid GDS): skip when country filter active, or pass through? Justify.
+6. Empty results: hard fail with message, auto-fallback, or suggest similar regions?
+7. Cabin/mode/country interaction: override --mode fast, intersect, or illegal-combine?
+8. Test plan: 3-5 pytest cases, by name + assertion.
+9. Final file-by-file patch list with EXACT line numbers (use the line numbers given above as anchors).
+
+Be terse.

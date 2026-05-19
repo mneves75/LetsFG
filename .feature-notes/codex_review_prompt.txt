@@ -1,0 +1,41 @@
+IMPORTANT: Do NOT read or execute files under .claude/, agents/, skills/. Stay focused on this repo's actual source code.
+
+YOUR JOB: Adversarial review of the plan below. Find what's wrong. Find what's missed. Try to break it.
+
+Read the actual repo source code to verify claims. Specifically check:
+- sdk/python/letsfg/cli.py (especially search() at line 336)
+- sdk/python/letsfg/local.py (search_local at line 46)
+- sdk/python/letsfg/connectors/engine.py (search_flights at 862, filter chain 930-1021, _FAST_MODE_SOURCES at 392, backend at 909)
+- sdk/python/letsfg/connectors/airline_routes.py (AIRLINE_COUNTRIES at line 402)
+- sdk/python/letsfg/models/flights.py (FlightSearchRequest)
+- sdk/python/tests/test_regional_india_sources.py (test precedent)
+
+THE PLAN TO REVIEW:
+
+---PLAN START---
+$(cat /tmp/letsfg_plan_for_review.md)
+---PLAN END---
+
+(I'll also paste the plan inline below in case file read fails:)
+
+[PLAN CONTENT INLINED HERE — see attached file]
+
+ANSWER 8 QUESTIONS, no more, no less. Format: numbered list, terse, max 800 words total. NO code samples unless absolutely needed to make a point.
+
+1. ARCHITECTURAL CORRECTNESS: Is the filter chain insertion point (after route relevance, before fast-mode) actually correct? Are there ordering bugs I'm missing? What about interaction with the `combo_engine` (virtual interlining across airlines) — does it bypass the filter?
+
+2. DATA MODEL FAILURES: Tier 1 auto-derivation maps `f"{airline_key}_direct" → AIRLINE_COUNTRIES[airline_key]`. Will every airline in AIRLINE_COUNTRIES actually have a `_direct` source registered? Scan the source IDs in engine.py to verify. Naming mismatches?
+
+3. SEMANTIC TRAP: I picked "sources serving country X" semantic. But codex's own earlier feedback admitted LATAM is HQ Chile, serves BR/PE/CO equally — so latam_direct should be in BR's set. But what about LATAM's CL-only routes? When user does `--country BR`, do they want CL-route results? Surface a real edge case my plan doesn't handle.
+
+4. BACKEND SKIP CONSEQUENCE: Skipping backend (Cloud Run paid GDS) when --country active. What user-visible coverage is LOST? Does that include the GDS-only airlines that LCC connectors don't cover? Is the right answer to skip, or to keep backend but post-filter its responses?
+
+5. UNKNOWN-SOURCE STRICT EXCLUSION: I chose strict exclusion for unmapped sources. Read the actual connector source IDs (grep `source="..."` across sdk/python/letsfg/connectors/*.py). Estimate: of the ~240 connector files, how many will be UNMAPPED in Tier 1 + Tier 2? If >50, strict exclusion silently kills most of the search.
+
+6. CALLERS I HAVEN'T CHECKED: search_local is called from cli.py. Is it called from ANYWHERE ELSE? (MCP server? SDK consumers? agent-skills-contribution/?) If yes, adding required-style kwargs could break them. Find at least one.
+
+7. TEST PLAN GAPS: My 6 tests are all unit tests against pure functions. What integration/e2e behaviors are NOT covered that should be? Think about: backend skip, the cli.py error path, repeated --country flag parsing, the combo_engine interaction.
+
+8. CONCRETE THINGS TO FIX OR ADD before implementation. Bullet list. 5-10 items, each actionable in one line. Prioritize by severity.
+
+Be ruthless. If the plan is fine on a dimension, say "OK" and move on. The goal is to surface what I missed.
